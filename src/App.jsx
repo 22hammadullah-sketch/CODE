@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import FriendModules from "./FriendModules";
 
-const AUTH_STORAGE_KEY = "sms_auth_credentials_v1";
+const AUTH_STORAGE_KEY = "sms_auth_credentials_v3";
 
 const DEFAULT_CREDENTIALS = {
   Admin: { email: "admin@school.edu.pk", password: "123" },
@@ -19,41 +19,61 @@ const TABS = [
   { id: "chat", label: "Parent-Teacher Chat" },
 ];
 
-export default function App() {
-  const [credentials, setCredentials] = useState(() => {
-    try {
-      const saved = localStorage.getItem(AUTH_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_CREDENTIALS;
-    } catch {
-      return DEFAULT_CREDENTIALS;
-    }
-  });
+function loadSavedCredentials() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return DEFAULT_CREDENTIALS;
+    const parsed = JSON.parse(raw);
+    return {
+      Admin: parsed?.Admin || DEFAULT_CREDENTIALS.Admin,
+      Teacher: parsed?.Teacher || DEFAULT_CREDENTIALS.Teacher,
+      Student: parsed?.Student || DEFAULT_CREDENTIALS.Student,
+      Parent: parsed?.Parent || DEFAULT_CREDENTIALS.Parent,
+    };
+  } catch {
+    return DEFAULT_CREDENTIALS;
+  }
+}
 
+function saveCredentialsToStorage(creds) {
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(creds));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export default function App() {
+  const [credentials, setCredentials] = useState(() => loadSavedCredentials());
   const [role, setRole] = useState("Admin");
-  const [email, setEmail] = useState(DEFAULT_CREDENTIALS.Admin.email);
-  const [password, setPassword] = useState("");
+
+  const initialAcc = loadSavedCredentials().Admin;
+  const [email, setEmail] = useState(initialAcc.email);
+  const [password, setPassword] = useState(initialAcc.password);
+  const [showPassword, setShowPassword] = useState(false);
+
   const [errorMsg, setErrorMsg] = useState("");
   const [noticeMsg, setNoticeMsg] = useState("");
 
   const [resetMode, setResetMode] = useState(false);
-  const [resetEmail, setResetEmail] = useState("");
+  const [resetEmail, setResetEmail] = useState(initialAcc.email);
   const [newPassword, setNewPassword] = useState("");
 
   const [loggedInUser, setLoggedInUser] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(credentials));
-    } catch {
-      // ignore storage errors
-    }
-  }, [credentials]);
+  const getRoleAccount = (targetRole, latestCreds = credentials) => {
+    return latestCreds[targetRole] || DEFAULT_CREDENTIALS[targetRole];
+  };
 
   const handleRoleChange = (selectedRole) => {
+    const latest = loadSavedCredentials();
+    setCredentials(latest);
+    const acc = getRoleAccount(selectedRole, latest);
     setRole(selectedRole);
-    setEmail(credentials[selectedRole]?.email || "");
-    setPassword("");
+    setEmail(acc.email);
+    setPassword(acc.password);
+    setResetEmail(acc.email);
     setErrorMsg("");
     setNoticeMsg("");
   };
@@ -63,28 +83,29 @@ export default function App() {
     setErrorMsg("");
     setNoticeMsg("");
 
-    const account = credentials[role];
-    if (!account) {
-      setErrorMsg("Invalid role selected.");
-      return;
-    }
+    const latest = loadSavedCredentials();
+    setCredentials(latest);
+    const acc = getRoleAccount(role, latest);
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPass = password.trim();
 
     if (!cleanEmail || !cleanPass) {
-      setErrorMsg("Please enter both email and password.");
+      setErrorMsg("براہِ کرم ای میل اور پاس ورڈ دونوں لکھیں۔");
       return;
     }
 
-    if (cleanEmail !== account.email.toLowerCase() || cleanPass !== account.password) {
+    if (
+      cleanEmail !== acc.email.trim().toLowerCase() ||
+      cleanPass !== acc.password.trim()
+    ) {
       setErrorMsg(
-        `Invalid ${role} email or password. Default ${role} email: ${account.email} (password: ${account.password})`
+        `غلط ای میل یا پاس ورڈ۔ ${role} کا موجودہ محفوظ شدہ ای میل: ${acc.email} اور پاس ورڈ: ${acc.password}`
       );
       return;
     }
 
-    setLoggedInUser({ role, email: account.email });
+    setLoggedInUser({ role, email: acc.email });
     setActiveTab("overview");
   };
 
@@ -93,39 +114,50 @@ export default function App() {
     setErrorMsg("");
     setNoticeMsg("");
 
-    const cleanEmail = resetEmail.trim().toLowerCase();
-    const cleanNewPass = newPassword.trim();
+    const latest = loadSavedCredentials();
+    const currentAcc = getRoleAccount(role, latest);
+    const finalEmail = (resetEmail.trim() || currentAcc.email).toLowerCase();
+    const finalPass = newPassword.trim();
 
-    if (!cleanEmail || cleanNewPass.length < 3) {
-      setErrorMsg("Enter a valid email and a new password (at least 3 characters).");
+    if (!finalPass) {
+      setErrorMsg("براہِ کرم نیا پاس ورڈ لکھیں۔");
       return;
     }
 
-    setCredentials((prev) => ({
-      ...prev,
+    const updatedCreds = {
+      ...latest,
       [role]: {
-        email: cleanEmail,
-        password: cleanNewPass,
+        email: finalEmail,
+        password: finalPass,
       },
-    }));
+    };
 
-    setEmail(cleanEmail);
-    setPassword("");
-    setResetEmail("");
+    saveCredentialsToStorage(updatedCreds);
+    setCredentials(updatedCreds);
+    setEmail(finalEmail);
+    setPassword(finalPass);
     setNewPassword("");
     setResetMode(false);
-    setNoticeMsg(`Password updated for ${role} (${cleanEmail}). You can log in now.`);
+    setNoticeMsg(
+      `${role} کا پاس ورڈ پکا سیٹ ہو گیا ہے (${finalPass})۔ اب یہ بعد میں بھی اسی سے لاگ ان ہوگا۔`
+    );
   };
 
   const handleLogout = () => {
+    const latest = loadSavedCredentials();
+    setCredentials(latest);
+    const acc = getRoleAccount(role, latest);
     setLoggedInUser(null);
-    setPassword("");
+    setEmail(acc.email);
+    setPassword(acc.password);
     setErrorMsg("");
     setNoticeMsg("");
     setActiveTab("overview");
   };
 
   if (!loggedInUser) {
+    const activeAcc = getRoleAccount(role, credentials);
+
     return (
       <div style={styles.authPage}>
         <style>{keyframesCss}</style>
@@ -137,26 +169,21 @@ export default function App() {
             داخلہ، حاضری، فیس واؤچرز، امتحانی نتائج اور والدین و اساتذہ کی بات چیت کے لیے متحد پورٹل۔
           </p>
 
-          <div style={styles.infoGrid}>
-            <div style={styles.infoBox} className="sms-float">
-              <strong style={styles.infoHeading}>Role Based Access</strong>
-              <span style={styles.infoSub}>Admin, Teacher, Student, Parent</span>
-            </div>
-            <div style={styles.infoBox} className="sms-float">
-              <strong style={styles.infoHeading}>Active Modules</strong>
-              <span style={styles.infoSub}>Admissions, Attendance, Fees, Results, Chat</span>
-            </div>
+          <div style={styles.infoBox} className="sms-float">
+            <strong style={styles.infoHeading}>Saved {role} Credentials</strong>
+            <span style={styles.infoSub}>Email: {activeAcc.email}</span>
+            <span style={styles.infoSub}>Password: {activeAcc.password}</span>
           </div>
         </div>
 
         <div style={styles.formCard} className="sms-fade-in">
           <h2 style={styles.formTitle}>
-            {resetMode ? "Reset Account Password" : "Login to Portal"}
+            {resetMode ? "Set Permanent New Password" : "Login to Portal"}
           </h2>
           <p style={styles.formSub}>
             {resetMode
-              ? "اپنا کردار (Role)، ای میل اور نیا پاس ورڈ سیٹ کریں۔"
-              : "اپنا کردار (Role) منتخب کر کے لاگ ان کریں۔"}
+              ? "ایک بار نیا پاس ورڈ سیٹ کریں—یہ مستقل محفوظ ہو جائے گا۔"
+              : "اپنا رول منتخب کریں اور لاگ ان کریں۔"}
           </p>
 
           {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
@@ -181,18 +208,25 @@ export default function App() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@school.edu.pk"
                 style={styles.input}
               />
 
               <label style={styles.label}>Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                style={styles.input}
-              />
+              <div style={styles.passRow}>
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{ ...styles.input, flex: 1 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  style={styles.eyeBtn}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
 
               <button type="submit" style={styles.primaryBtn}>
                 Login as {role}
@@ -201,19 +235,22 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  const latest = loadSavedCredentials();
+                  const acc = getRoleAccount(role, latest);
                   setResetMode(true);
-                  setResetEmail(email);
+                  setResetEmail(acc.email);
+                  setNewPassword("");
                   setErrorMsg("");
                   setNoticeMsg("");
                 }}
                 style={styles.linkBtn}
               >
-                Forgot / Reset Password?
+                Forgot / Set New Password?
               </button>
             </form>
           ) : (
             <form onSubmit={handleResetPassword} style={styles.form}>
-              <label style={styles.label}>Select Role to Reset</label>
+              <label style={styles.label}>Select Role</label>
               <select
                 value={role}
                 onChange={(e) => handleRoleChange(e.target.value)}
@@ -225,26 +262,25 @@ export default function App() {
                 <option value="Parent">Parent</option>
               </select>
 
-              <label style={styles.label}>Account Email</label>
+              <label style={styles.label}>Email</label>
               <input
                 type="email"
                 value={resetEmail}
                 onChange={(e) => setResetEmail(e.target.value)}
-                placeholder="Enter email address"
                 style={styles.input}
               />
 
               <label style={styles.label}>New Password</label>
               <input
-                type="password"
+                type="text"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password"
+                placeholder="نیا پاس ورڈ لکھیں (مثلاً 786)"
                 style={styles.input}
               />
 
               <button type="submit" style={styles.primaryBtn}>
-                Save New Password
+                Save Password Permanently
               </button>
 
               <button
@@ -321,7 +357,7 @@ export default function App() {
               <div key={tab.id} style={styles.overviewCard}>
                 <h3 style={styles.overviewHeading}>{tab.label}</h3>
                 <p style={styles.overviewDesc}>
-                  اس ماڈیول کا ڈیٹا اور UI تیار ہے—یہاں کلک کر کے براہِ راست کام شروع کریں۔
+                  یہاں سے ماڈیول کھولیں، نیا ڈیٹا ڈالیں یا موجودہ ریکارڈ ایڈٹ کریں۔
                 </p>
                 <button
                   type="button"
@@ -371,7 +407,7 @@ const styles = {
     fontFamily: "system-ui, -apple-system, sans-serif",
   },
   heroCard: {
-    maxWidth: "430px",
+    maxWidth: "420px",
     color: "#ffffff",
     padding: "20px",
   },
@@ -395,25 +431,22 @@ const styles = {
     lineHeight: 1.7,
     fontSize: "15px",
   },
-  infoGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-    gap: "12px",
-  },
   infoBox: {
-    background: "rgba(255, 255, 255, 0.1)",
-    border: "1px solid rgba(255, 255, 255, 0.18)",
+    background: "rgba(255, 255, 255, 0.12)",
+    border: "1px solid rgba(255, 255, 255, 0.2)",
     borderRadius: "12px",
     padding: "14px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
   },
   infoHeading: {
-    display: "block",
     fontSize: "14px",
-    marginBottom: "4px",
+    marginBottom: "2px",
   },
   infoSub: {
-    fontSize: "12px",
-    color: "#cbd5e1",
+    fontSize: "13px",
+    color: "#e2e8f0",
   },
   formCard: {
     width: "100%",
@@ -448,6 +481,21 @@ const styles = {
     borderRadius: "8px",
     border: "1px solid #cbd5e1",
     fontSize: "14px",
+  },
+  passRow: {
+    display: "flex",
+    gap: "8px",
+    alignItems: "center",
+  },
+  eyeBtn: {
+    padding: "10px 12px",
+    borderRadius: "8px",
+    border: "1px solid #cbd5e1",
+    background: "#f8fafc",
+    color: "#0f172a",
+    fontSize: "12px",
+    fontWeight: 600,
+    cursor: "pointer",
   },
   primaryBtn: {
     marginTop: "6px",
