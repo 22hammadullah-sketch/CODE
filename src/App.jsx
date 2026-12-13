@@ -1,511 +1,598 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import FriendModules from "./FriendModules";
 
-const INITIAL_USERS = [
-  { email: "admin@school.edu.pk", password: "123", role: "Admin", name: "Principal Admin" },
-  { email: "teacher@school.edu.pk", password: "123", role: "Teacher", name: "Sir Bilal" },
-  { email: "student@school.edu.pk", password: "123", role: "Student", name: "Ali Raza" },
-  { email: "parent@school.edu.pk", password: "123", role: "Parent", name: "Mr. Tariq" },
-];
+const AUTH_STORAGE_KEY = "sms_auth_credentials_v1";
 
-const MODULES = [
-  { key: "overview", label: "Overview", owner: "Your Frontend" },
-  { key: "admissions", label: "Admissions", owner: "Friend's Module" },
-  { key: "attendance", label: "Attendance", owner: "Friend's Module" },
-  { key: "fees", label: "Fee Vouchers", owner: "Friend's Module" },
-  { key: "results", label: "Exam Results", owner: "Friend's Module" },
-  { key: "chat", label: "Parent-Teacher Chat", owner: "Friend's Module" },
+const DEFAULT_CREDENTIALS = {
+  Admin: { email: "admin@school.edu.pk", password: "123" },
+  Teacher: { email: "teacher@school.edu.pk", password: "123" },
+  Student: { email: "student@school.edu.pk", password: "123" },
+  Parent: { email: "parent@school.edu.pk", password: "123" },
+};
+
+const TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "admissions", label: "Admissions" },
+  { id: "attendance", label: "Attendance" },
+  { id: "fees", label: "Fee Vouchers" },
+  { id: "results", label: "Exam Results" },
+  { id: "chat", label: "Parent-Teacher Chat" },
 ];
 
 export default function App() {
-  const [users, setUsers] = useState(INITIAL_USERS);
-  const [authMode, setAuthMode] = useState("login"); // "login" | "reset"
+  const [credentials, setCredentials] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AUTH_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : DEFAULT_CREDENTIALS;
+    } catch {
+      return DEFAULT_CREDENTIALS;
+    }
+  });
+
   const [role, setRole] = useState("Admin");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(DEFAULT_CREDENTIALS.Admin.email);
   const [password, setPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [noticeMsg, setNoticeMsg] = useState("");
+
+  const [resetMode, setResetMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
+
   const [loggedInUser, setLoggedInUser] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(credentials));
+    } catch {
+      // ignore storage errors
+    }
+  }, [credentials]);
+
+  const handleRoleChange = (selectedRole) => {
+    setRole(selectedRole);
+    setEmail(credentials[selectedRole]?.email || "");
+    setPassword("");
+    setErrorMsg("");
+    setNoticeMsg("");
+  };
 
   const handleLogin = (e) => {
     e.preventDefault();
-    setError("");
-    setMessage("");
+    setErrorMsg("");
+    setNoticeMsg("");
 
-    if (!email.trim() || !password.trim()) {
-      setError("براہ کرم ای میل اور پاس ورڈ درج کریں۔");
+    const account = credentials[role];
+    if (!account) {
+      setErrorMsg("Invalid role selected.");
       return;
     }
 
-    const matchedUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === email.trim().toLowerCase() &&
-        u.password === password
-    );
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPass = password.trim();
 
-    if (matchedUser) {
-      setLoggedInUser({
-        name: matchedUser.name,
-        role,
-        email: matchedUser.email,
-      });
-    } else {
-      // Demo fallback so testing is easy while building
-      setLoggedInUser({
-        name: email.split("@")[0],
-        role,
-        email: email.trim(),
-      });
+    if (!cleanEmail || !cleanPass) {
+      setErrorMsg("Please enter both email and password.");
+      return;
     }
+
+    if (cleanEmail !== account.email.toLowerCase() || cleanPass !== account.password) {
+      setErrorMsg(
+        `Invalid ${role} email or password. Default ${role} email: ${account.email} (password: ${account.password})`
+      );
+      return;
+    }
+
+    setLoggedInUser({ role, email: account.email });
+    setActiveTab("overview");
   };
 
   const handleResetPassword = (e) => {
     e.preventDefault();
-    setError("");
-    setMessage("");
+    setErrorMsg("");
+    setNoticeMsg("");
 
-    if (!email.trim() || !newPassword.trim()) {
-      setError("براہ کرم ای میل اور نیا پاس ورڈ لکھیں۔");
+    const cleanEmail = resetEmail.trim().toLowerCase();
+    const cleanNewPass = newPassword.trim();
+
+    if (!cleanEmail || cleanNewPass.length < 3) {
+      setErrorMsg("Enter a valid email and a new password (at least 3 characters).");
       return;
     }
 
-    const exists = users.some(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-    );
+    setCredentials((prev) => ({
+      ...prev,
+      [role]: {
+        email: cleanEmail,
+        password: cleanNewPass,
+      },
+    }));
 
-    if (exists) {
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.email.toLowerCase() === email.trim().toLowerCase()
-            ? { ...u, password: newPassword }
-            : u
-        )
-      );
-    } else {
-      setUsers((prev) => [
-        ...prev,
-        {
-          email: email.trim(),
-          password: newPassword,
-          role,
-          name: email.split("@")[0],
-        },
-      ]);
-    }
-
-    setMessage("پاس ورڈ اپڈیٹ ہو گیا ہے۔ اب نئے پاس ورڈ سے لاگ ان کریں۔");
+    setEmail(cleanEmail);
     setPassword("");
+    setResetEmail("");
     setNewPassword("");
-    setAuthMode("login");
+    setResetMode(false);
+    setNoticeMsg(`Password updated for ${role} (${cleanEmail}). You can log in now.`);
   };
 
   const handleLogout = () => {
     setLoggedInUser(null);
     setPassword("");
-    setError("");
-    setMessage("");
+    setErrorMsg("");
+    setNoticeMsg("");
     setActiveTab("overview");
   };
 
-  return (
-    <div style={styles.page}>
-      <style>{`
-        @keyframes floatSlow {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-7px); }
-        }
-        @keyframes pulseGlow {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.35); }
-          50% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
-        }
-        @keyframes fadeUp {
-          from { opacity: 0; transform: translateY(14px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .anim-float {
-          animation: floatSlow 3.4s ease-in-out infinite;
-        }
-        .anim-pulse {
-          animation: pulseGlow 2.4s infinite;
-        }
-        .anim-enter {
-          animation: fadeUp 0.45s ease-out forwards;
-        }
-        .nav-item:hover {
-          background: rgba(255, 255, 255, 0.12) !important;
-          transform: translateX(3px);
-        }
-      `}</style>
+  if (!loggedInUser) {
+    return (
+      <div style={styles.authPage}>
+        <style>{keyframesCss}</style>
 
-      {!loggedInUser ? (
-        <div style={styles.authContainer} className="anim-enter">
-          <div style={styles.leftHero}>
-            <div className="anim-float" style={styles.badge}>
-              🎓 School Management System
+        <div style={styles.heroCard} className="sms-fade-in">
+          <span style={styles.badge}>School Management System</span>
+          <h1 style={styles.heroTitle}>Smart Campus Portal</h1>
+          <p style={styles.heroText}>
+            داخلہ، حاضری، فیس واؤچرز، امتحانی نتائج اور والدین و اساتذہ کی بات چیت کے لیے متحد پورٹل۔
+          </p>
+
+          <div style={styles.infoGrid}>
+            <div style={styles.infoBox} className="sms-float">
+              <strong style={styles.infoHeading}>Role Based Access</strong>
+              <span style={styles.infoSub}>Admin, Teacher, Student, Parent</span>
             </div>
-            <h1 style={styles.heroTitle}>Smart Campus Portal</h1>
-            <p style={styles.heroDesc}>
-              داخلے، حاضری، فیس واؤچرز، امتحانی نتائج اور والدین و اساتذہ کی
-              بات چیت کے لیے جدید تعلیمی ویب پورٹل۔
-            </p>
-            <div style={styles.featureGrid}>
-              <div style={styles.featureBox}>
-                <strong>Role Access</strong>
-                <span>Admin, Teacher, Student, Parent</span>
-              </div>
-              <div style={styles.featureBox}>
-                <strong>Team Workflow</strong>
-                <span>GitHub Push & Pull Ready</span>
-              </div>
+            <div style={styles.infoBox} className="sms-float">
+              <strong style={styles.infoHeading}>Active Modules</strong>
+              <span style={styles.infoSub}>Admissions, Attendance, Fees, Results, Chat</span>
             </div>
-          </div>
-
-          <div style={styles.rightForm}>
-            {authMode === "login" ? (
-              <form onSubmit={handleLogin} style={styles.formCol}>
-                <h2 style={styles.formTitle}>Login to Portal</h2>
-                <p style={styles.formSub}>اپنا کردار (Role) منتخب کر کے لاگ ان کریں</p>
-
-                <label style={styles.label}>Select Role</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  style={styles.input}
-                >
-                  <option value="Admin">Admin (ایڈمن)</option>
-                  <option value="Teacher">Teacher (استاد)</option>
-                  <option value="Student">Student (طالب علم)</option>
-                  <option value="Parent">Parent (والدین)</option>
-                </select>
-
-                <label style={styles.label}>Email</label>
-                <input
-                  type="email"
-                  placeholder="student@school.edu.pk"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  style={styles.input}
-                />
-
-                <label style={styles.label}>Password</label>
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  style={styles.input}
-                />
-
-                {error && <p style={styles.errText}>{error}</p>}
-                {message && <p style={styles.okText}>{message}</p>}
-
-                <button type="submit" className="anim-pulse" style={styles.submitBtn}>
-                  Login as {role}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode("reset");
-                    setError("");
-                    setMessage("");
-                  }}
-                  style={styles.linkBtn}
-                >
-                  Forgot / Reset Password?
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleResetPassword} style={styles.formCol}>
-                <h2 style={styles.formTitle}>Reset Password</h2>
-                <p style={styles.formSub}>اپنا ای میل اور نیا پاس ورڈ درج کریں</p>
-
-                <label style={styles.label}>Account Email</label>
-                <input
-                  type="email"
-                  placeholder="name@school.edu.pk"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  style={styles.input}
-                />
-
-                <label style={styles.label}>New Password</label>
-                <input
-                  type="password"
-                  placeholder="نیا پاس ورڈ لکھیں"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  style={styles.input}
-                />
-
-                {error && <p style={styles.errText}>{error}</p>}
-
-                <button type="submit" style={styles.submitBtn}>
-                  Save New Password
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode("login");
-                    setError("");
-                    setMessage("");
-                  }}
-                  style={styles.linkBtn}
-                >
-                  Back to Login
-                </button>
-              </form>
-            )}
           </div>
         </div>
-      ) : (
-        <div style={styles.dashShell} className="anim-enter">
-          <aside style={styles.sidebar}>
-            <div className="anim-float" style={styles.brand}>
-              🏫 SMS Panel
-            </div>
-            <div style={styles.profileBox}>
-              <div style={{ fontWeight: 700 }}>{loggedInUser.name}</div>
-              <div style={{ fontSize: "12px", opacity: 0.85 }}>
-                Role: {loggedInUser.role}
-              </div>
-            </div>
 
-            {MODULES.map((mod) => (
-              <button
-                key={mod.key}
-                className="nav-item"
-                onClick={() => setActiveTab(mod.key)}
-                style={{
-                  ...styles.navBtn,
-                  background: activeTab === mod.key ? "#2563eb" : "transparent",
-                }}
+        <div style={styles.formCard} className="sms-fade-in">
+          <h2 style={styles.formTitle}>
+            {resetMode ? "Reset Account Password" : "Login to Portal"}
+          </h2>
+          <p style={styles.formSub}>
+            {resetMode
+              ? "اپنا کردار (Role)، ای میل اور نیا پاس ورڈ سیٹ کریں۔"
+              : "اپنا کردار (Role) منتخب کر کے لاگ ان کریں۔"}
+          </p>
+
+          {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
+          {noticeMsg && <div style={styles.noticeBox}>{noticeMsg}</div>}
+
+          {!resetMode ? (
+            <form onSubmit={handleLogin} style={styles.form}>
+              <label style={styles.label}>Select Role</label>
+              <select
+                value={role}
+                onChange={(e) => handleRoleChange(e.target.value)}
+                style={styles.input}
               >
-                <span>{mod.label}</span>
-                <small style={{ opacity: 0.75, fontSize: "11px" }}>
-                  {mod.owner}
-                </small>
+                <option value="Admin">Admin (ایڈمن)</option>
+                <option value="Teacher">Teacher (استاد)</option>
+                <option value="Student">Student (طالب علم)</option>
+                <option value="Parent">Parent (والدین)</option>
+              </select>
+
+              <label style={styles.label}>Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@school.edu.pk"
+                style={styles.input}
+              />
+
+              <label style={styles.label}>Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password"
+                style={styles.input}
+              />
+
+              <button type="submit" style={styles.primaryBtn}>
+                Login as {role}
               </button>
-            ))}
 
-            <button onClick={handleLogout} style={styles.logoutBtn}>
-              Logout
-            </button>
-          </aside>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMode(true);
+                  setResetEmail(email);
+                  setErrorMsg("");
+                  setNoticeMsg("");
+                }}
+                style={styles.linkBtn}
+              >
+                Forgot / Reset Password?
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleResetPassword} style={styles.form}>
+              <label style={styles.label}>Select Role to Reset</label>
+              <select
+                value={role}
+                onChange={(e) => handleRoleChange(e.target.value)}
+                style={styles.input}
+              >
+                <option value="Admin">Admin</option>
+                <option value="Teacher">Teacher</option>
+                <option value="Student">Student</option>
+                <option value="Parent">Parent</option>
+              </select>
 
-          <main style={styles.content}>
-            <div style={styles.headerRow}>
-              <div>
-                <h2 style={{ margin: 0, color: "#0f172a" }}>
-                  Welcome, {loggedInUser.name}
-                </h2>
-                <p style={{ margin: "4px 0 0", color: "#64748b", fontSize: "14px" }}>
-                  Selected Role: <strong>{loggedInUser.role}</strong> · Tab:{" "}
-                  <strong>{activeTab}</strong>
-                </p>
-              </div>
-            </div>
+              <label style={styles.label}>Account Email</label>
+              <input
+                type="email"
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                placeholder="Enter email address"
+                style={styles.input}
+              />
 
-            {activeTab === "overview" ? (
-              <div style={styles.cardsGrid}>
-                <div className="anim-enter" style={styles.card}>
-                  <div style={styles.cardLabel}>Total Students</div>
-                  <div style={styles.cardValue}>520</div>
-                  <div style={styles.cardNote}>Frontend overview card</div>
-                </div>
-                <div className="anim-enter" style={styles.card}>
-                  <div style={styles.cardLabel}>Today's Attendance</div>
-                  <div style={styles.cardValue}>95%</div>
-                  <div style={styles.cardNote}>Linked with Attendance tab</div>
-                </div>
-                <div className="anim-enter" style={styles.card}>
-                  <div style={styles.cardLabel}>Fee Vouchers Due</div>
-                  <div style={styles.cardValue}>18</div>
-                  <div style={styles.cardNote}>Linked with Fee Vouchers tab</div>
-                </div>
-              </div>
-            ) : (
-              <div className="anim-enter" style={styles.moduleBox}>
-                <h3 style={{ marginTop: 0, color: "#0f172a" }}>
-                  {MODULES.find((m) => m.key === activeTab)?.label}
-                </h3>
-                <p style={{ color: "#475569", lineHeight: 1.7 }}>
-                  یہ ماڈیول آپ کے دوست کے حصے کے لیے تیار ہے۔ اگلے قدم میں ہم اس
-                  ٹیب کے لیے مکمل انٹرایکٹو فیچرز اور ڈیٹا لاجک شامل کریں گے۔
-                </p>
-              </div>
-            )}
-          </main>
+              <label style={styles.label}>New Password</label>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                style={styles.input}
+              />
+
+              <button type="submit" style={styles.primaryBtn}>
+                Save New Password
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMode(false);
+                  setErrorMsg("");
+                }}
+                style={styles.linkBtn}
+              >
+                Back to Login
+              </button>
+            </form>
+          )}
         </div>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div style={styles.dashShell}>
+      <style>{keyframesCss}</style>
+
+      <aside style={styles.sidebar}>
+        <div>
+          <div style={styles.brandBox}>
+            <div style={styles.brandTitle}>School MS</div>
+            <div style={styles.brandRole}>
+              {loggedInUser.role} • {loggedInUser.email}
+            </div>
+          </div>
+
+          <nav style={styles.navList}>
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    ...styles.navBtn,
+                    background: isActive ? "#2563eb" : "transparent",
+                    color: isActive ? "#ffffff" : "#cbd5e1",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <button type="button" onClick={handleLogout} style={styles.logoutBtn}>
+          Logout
+        </button>
+      </aside>
+
+      <main style={styles.mainContent} className="sms-fade-in">
+        <div style={styles.headerRow}>
+          <div>
+            <h2 style={styles.pageTitle}>
+              {TABS.find((t) => t.id === activeTab)?.label || "Dashboard"}
+            </h2>
+            <p style={styles.pageSub}>
+              Active Role: <strong>{loggedInUser.role}</strong> | Active Tab: <code>{activeTab}</code>
+            </p>
+          </div>
+        </div>
+
+        {activeTab === "overview" ? (
+          <div style={styles.overviewGrid}>
+            {TABS.filter((t) => t.id !== "overview").map((tab) => (
+              <div key={tab.id} style={styles.overviewCard}>
+                <h3 style={styles.overviewHeading}>{tab.label}</h3>
+                <p style={styles.overviewDesc}>
+                  اس ماڈیول کا ڈیٹا اور UI تیار ہے—یہاں کلک کر کے براہِ راست کام شروع کریں۔
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  style={styles.smallPrimaryBtn}
+                >
+                  Open {tab.label}
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <FriendModules activeTab={activeTab} />
+        )}
+      </main>
     </div>
   );
 }
 
+const keyframesCss = `
+  @keyframes smsFadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes smsFloat {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-4px); }
+  }
+  .sms-fade-in {
+    animation: smsFadeIn 0.35s ease-out both;
+  }
+  .sms-float {
+    animation: smsFloat 3.4s ease-in-out infinite;
+  }
+`;
+
 const styles = {
-  page: {
+  authPage: {
     minHeight: "100vh",
-    background: "linear-gradient(135deg, #090d16 0%, #172554 55%, #1e3a8a 100%)",
-    padding: "24px",
-    fontFamily: "system-ui, -apple-system, sans-serif",
-    boxSizing: "border-box",
-  },
-  authContainer: {
-    maxWidth: "940px",
-    margin: "32px auto",
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))",
-    background: "#ffffff",
-    borderRadius: "20px",
-    overflow: "hidden",
-    boxShadow: "0 24px 60px rgba(0, 0, 0, 0.35)",
-  },
-  leftHero: {
-    background: "linear-gradient(160deg, #1d4ed8, #0f172a)",
-    color: "#ffffff",
-    padding: "36px",
+    background: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)",
     display: "flex",
-    flexDirection: "column",
+    alignItems: "center",
     justifyContent: "center",
+    padding: "24px",
+    gap: "24px",
+    flexWrap: "wrap",
+    fontFamily: "system-ui, -apple-system, sans-serif",
+  },
+  heroCard: {
+    maxWidth: "430px",
+    color: "#ffffff",
+    padding: "20px",
   },
   badge: {
-    background: "rgba(255, 255, 255, 0.16)",
-    padding: "8px 14px",
+    display: "inline-block",
+    background: "rgba(255, 255, 255, 0.14)",
+    padding: "6px 12px",
     borderRadius: "999px",
-    fontSize: "13px",
-    width: "fit-content",
-    marginBottom: "18px",
+    fontSize: "12px",
+    fontWeight: 600,
+    marginBottom: "12px",
   },
-  heroTitle: { margin: "0 0 12px", fontSize: "30px" },
-  heroDesc: { margin: "0 0 24px", lineHeight: 1.65, color: "#e2e8f0" },
-  featureGrid: { display: "flex", gap: "12px", flexWrap: "wrap" },
-  featureBox: {
-    background: "rgba(255, 255, 255, 0.12)",
-    padding: "12px 14px",
+  heroTitle: {
+    margin: "0 0 12px",
+    fontSize: "34px",
+    lineHeight: 1.2,
+  },
+  heroText: {
+    margin: "0 0 20px",
+    color: "#dbeafe",
+    lineHeight: 1.7,
+    fontSize: "15px",
+  },
+  infoGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+    gap: "12px",
+  },
+  infoBox: {
+    background: "rgba(255, 255, 255, 0.1)",
+    border: "1px solid rgba(255, 255, 255, 0.18)",
     borderRadius: "12px",
-    display: "flex",
-    flexDirection: "column",
+    padding: "14px",
+  },
+  infoHeading: {
+    display: "block",
+    fontSize: "14px",
+    marginBottom: "4px",
+  },
+  infoSub: {
+    fontSize: "12px",
+    color: "#cbd5e1",
+  },
+  formCard: {
+    width: "100%",
+    maxWidth: "400px",
+    background: "#ffffff",
+    borderRadius: "16px",
+    padding: "28px",
+    boxShadow: "0 20px 45px rgba(0, 0, 0, 0.25)",
+  },
+  formTitle: {
+    margin: "0 0 6px",
+    color: "#0f172a",
+    fontSize: "24px",
+  },
+  formSub: {
+    margin: "0 0 16px",
+    color: "#64748b",
     fontSize: "13px",
   },
-  rightForm: {
-    padding: "36px",
+  form: {
     display: "flex",
     flexDirection: "column",
-    justifyContent: "center",
+    gap: "10px",
   },
-  formCol: { display: "flex", flexDirection: "column" },
-  formTitle: { margin: "0 0 6px", color: "#0f172a" },
-  formSub: { margin: "0 0 20px", color: "#64748b", fontSize: "14px" },
   label: {
     fontSize: "13px",
     fontWeight: 600,
     color: "#334155",
-    marginBottom: "6px",
   },
   input: {
-    padding: "11px 14px",
-    borderRadius: "10px",
+    padding: "10px 12px",
+    borderRadius: "8px",
     border: "1px solid #cbd5e1",
-    marginBottom: "14px",
     fontSize: "14px",
   },
-  errText: { color: "#dc2626", fontSize: "13px", margin: "0 0 10px" },
-  okText: { color: "#15803d", fontSize: "13px", margin: "0 0 10px" },
-  submitBtn: {
-    padding: "12px",
-    borderRadius: "10px",
+  primaryBtn: {
+    marginTop: "6px",
+    padding: "11px 16px",
+    borderRadius: "8px",
     border: "none",
     background: "#2563eb",
     color: "#ffffff",
     fontWeight: 600,
     fontSize: "15px",
     cursor: "pointer",
-    marginTop: "4px",
   },
   linkBtn: {
-    marginTop: "12px",
-    background: "transparent",
+    background: "none",
     border: "none",
     color: "#2563eb",
     fontWeight: 600,
-    cursor: "pointer",
     fontSize: "13px",
+    cursor: "pointer",
+    padding: "6px 0",
+  },
+  errorBox: {
+    background: "#fee2e2",
+    color: "#991b1b",
+    padding: "10px 12px",
+    borderRadius: "8px",
+    fontSize: "13px",
+    marginBottom: "12px",
+    lineHeight: 1.5,
+  },
+  noticeBox: {
+    background: "#dcfce7",
+    color: "#166534",
+    padding: "10px 12px",
+    borderRadius: "8px",
+    fontSize: "13px",
+    marginBottom: "12px",
+    lineHeight: 1.5,
   },
   dashShell: {
-    maxWidth: "1140px",
-    margin: "0 auto",
-    minHeight: "82vh",
-    background: "#f8fafc",
-    borderRadius: "20px",
-    display: "grid",
-    gridTemplateColumns: "260px 1fr",
-    overflow: "hidden",
-    boxShadow: "0 24px 60px rgba(0, 0, 0, 0.3)",
+    display: "flex",
+    minHeight: "100vh",
+    background: "#f1f5f9",
+    fontFamily: "system-ui, -apple-system, sans-serif",
+    flexWrap: "wrap",
   },
   sidebar: {
+    width: "250px",
     background: "#0f172a",
     color: "#ffffff",
-    padding: "22px 14px",
+    padding: "20px 14px",
     display: "flex",
     flexDirection: "column",
-    gap: "8px",
+    justifyContent: "space-between",
+    gap: "20px",
   },
-  brand: { fontSize: "19px", fontWeight: 700, padding: "0 8px 8px" },
-  profileBox: {
-    background: "rgba(255, 255, 255, 0.08)",
-    padding: "12px",
-    borderRadius: "12px",
-    marginBottom: "8px",
+  brandBox: {
+    paddingBottom: "16px",
+    borderBottom: "1px solid #1e293b",
+    marginBottom: "14px",
+  },
+  brandTitle: {
+    fontSize: "20px",
+    fontWeight: 700,
+  },
+  brandRole: {
+    fontSize: "12px",
+    color: "#94a3b8",
+    marginTop: "4px",
+    wordBreak: "break-word",
+  },
+  navList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
   },
   navBtn: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
+    textAlign: "left",
     padding: "10px 12px",
-    borderRadius: "10px",
+    borderRadius: "8px",
     border: "none",
-    color: "#f8fafc",
+    fontSize: "14px",
+    fontWeight: 600,
     cursor: "pointer",
-    fontSize: "13px",
-    transition: "all 0.2s ease",
   },
   logoutBtn: {
-    marginTop: "auto",
-    padding: "10px",
-    borderRadius: "10px",
+    padding: "10px 12px",
+    borderRadius: "8px",
     border: "none",
     background: "#dc2626",
     color: "#ffffff",
     fontWeight: 600,
     cursor: "pointer",
   },
-  content: { padding: "28px" },
+  mainContent: {
+    flex: 1,
+    minWidth: "280px",
+    padding: "24px",
+  },
   headerRow: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: "24px",
+    marginBottom: "20px",
   },
-  cardsGrid: {
+  pageTitle: {
+    margin: 0,
+    color: "#0f172a",
+    fontSize: "26px",
+  },
+  pageSub: {
+    margin: "4px 0 0",
+    color: "#64748b",
+    fontSize: "13px",
+  },
+  overviewGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
     gap: "16px",
   },
-  card: {
+  overviewCard: {
     background: "#ffffff",
     padding: "20px",
     borderRadius: "14px",
     boxShadow: "0 6px 20px rgba(15, 23, 42, 0.06)",
-  },
-  cardLabel: { color: "#64748b", fontSize: "13px", fontWeight: 600 },
-  cardValue: { fontSize: "30px", fontWeight: 700, color: "#1d4ed8", margin: "8px 0" },
-  cardNote: { color: "#94a3b8", fontSize: "12px" },
-  moduleBox: {
-    background: "#ffffff",
-    padding: "24px",
-    borderRadius: "14px",
     border: "1px solid #e2e8f0",
+  },
+  overviewHeading: {
+    margin: "0 0 8px",
+    color: "#0f172a",
+  },
+  overviewDesc: {
+    margin: "0 0 14px",
+    color: "#64748b",
+    fontSize: "13px",
+    lineHeight: 1.6,
+  },
+  smallPrimaryBtn: {
+    padding: "8px 14px",
+    borderRadius: "8px",
+    border: "none",
+    background: "#2563eb",
+    color: "#ffffff",
+    fontWeight: 600,
+    fontSize: "13px",
+    cursor: "pointer",
   },
 };
